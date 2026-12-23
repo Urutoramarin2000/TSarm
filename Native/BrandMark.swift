@@ -1,34 +1,70 @@
 import AppKit
 
+/// Flat modern TeamSpeak-inspired headset/orb mark for TSarm (Liquid Glass icon & menu bar template).
 enum QuietSpeakIcon {
     static func draw(in bounds: NSRect, color: NSColor) {
-        func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
-            NSPoint(x: bounds.minX + x * bounds.width, y: bounds.minY + y * bounds.height)
+        let w = bounds.width
+        let h = bounds.height
+        let ox = bounds.minX
+        let oy = bounds.minY
+
+        func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+            NSPoint(x: ox + x * w, y: oy + y * h)
         }
-        color.setStroke()
+
         color.setFill()
-        let outline = NSBezierPath(
-            roundedRect: NSRect(
-                x: bounds.minX + bounds.width * 0.08, y: bounds.minY + bounds.height * 0.18,
-                width: bounds.width * 0.76, height: bounds.height * 0.76),
-            xRadius: bounds.width * 0.22, yRadius: bounds.height * 0.22)
-        outline.lineWidth = bounds.width * 0.075
-        outline.stroke()
-        let tail = NSBezierPath()
-        tail.move(to: point(0.65, 0.24))
-        tail.line(to: point(0.90, 0.06))
-        tail.lineWidth = bounds.width * 0.075
-        tail.lineCapStyle = .round
-        tail.stroke()
-        for (index, height) in [CGFloat(0.24), 0.42, 0.30].enumerated() {
-            NSBezierPath(
-                roundedRect: NSRect(
-                    x: bounds.minX + (0.27 + CGFloat(index) * 0.16) * bounds.width,
-                    y: bounds.minY + (0.56 - height / 2) * bounds.height,
-                    width: bounds.width * 0.065, height: bounds.height * height),
-                xRadius: bounds.width * 0.033, yRadius: bounds.width * 0.033
-            ).fill()
-        }
+        color.setStroke()
+
+        // Outer subtle concentric speech/voice wave ring (classic TS orb echo, flat geometry).
+        let outerRing = NSBezierPath()
+        outerRing.appendArc(
+            withCenter: pt(0.50, 0.50),
+            radius: w * 0.34,
+            startAngle: 38,
+            endAngle: 322,
+            clockwise: false
+        )
+        outerRing.lineWidth = w * 0.085
+        outerRing.lineCapStyle = .round
+        outerRing.stroke()
+
+        // Left earcup pill (minimal flat TS headset silhouette).
+        let earLeft = NSBezierPath(
+            roundedRect: NSRect(x: ox + w * 0.10, y: oy + h * 0.34, width: w * 0.13, height: h * 0.30),
+            xRadius: w * 0.065,
+            yRadius: w * 0.065
+        )
+        earLeft.fill()
+
+        // Right earcup pill.
+        let earRight = NSBezierPath(
+            roundedRect: NSRect(x: ox + w * 0.77, y: oy + h * 0.34, width: w * 0.13, height: h * 0.30),
+            xRadius: w * 0.065,
+            yRadius: w * 0.065
+        )
+        earRight.fill()
+
+        // Inner voice core orb (clean flat circle inspired by TS's blue speaking orb).
+        let core = NSBezierPath(
+            ovalIn: NSRect(x: ox + w * 0.36, y: oy + h * 0.36, width: w * 0.28, height: h * 0.28)
+        )
+        core.fill()
+
+        // Minimal boom mic arc sweeping from the left earcup toward the chin.
+        let mic = NSBezierPath()
+        mic.move(to: pt(0.18, 0.34))
+        mic.curve(to: pt(0.46, 0.16), controlPoint1: pt(0.20, 0.20), controlPoint2: pt(0.32, 0.16))
+        mic.lineWidth = w * 0.062
+        mic.lineCapStyle = .round
+        mic.stroke()
+
+        // Mic tip capsule.
+        let tip = NSBezierPath(
+            roundedRect: NSRect(x: ox + w * 0.43, y: oy + h * 0.125, width: w * 0.12, height: h * 0.072),
+            xRadius: w * 0.036,
+            yRadius: w * 0.036
+        )
+        tip.fill()
     }
 
     static let template = image(size: 18)
@@ -36,11 +72,11 @@ enum QuietSpeakIcon {
 
     private static func image(size: CGFloat) -> NSImage {
         let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
-            draw(in: rect.insetBy(dx: size / 18, dy: size / 18), color: .black)
+            draw(in: rect.insetBy(dx: size / 20, dy: size / 20), color: .black)
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "轻语"
+        image.accessibilityDescription = "TSarm"
         return image
     }
 }

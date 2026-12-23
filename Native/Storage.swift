@@ -8,38 +8,48 @@ struct ServerBookmark: Identifiable, Codable, Equatable {
     var nickname: String
 }
 
-// Private TS3 keys and passwords stay in the user's login Keychain.
+// Stores private TS3 keys and optional saved passwords in user-only (0600) files under Application Support
+// so personal ad-hoc builds never trigger repeated macOS Keychain password prompts across rebuilds.
 enum SecureStore {
-    private static let service = "app.quietspeak.personal"
-    static func read(_ account: String) -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service, kSecAttrAccount as String: account,
-            kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-            let data = result as? Data
-        else { return nil }
-        return String(data: data, encoding: .utf8)
+    private static var directory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
+            .first!
+        return base.appendingPathComponent("TSarm/secrets", isDirectory: true)
     }
+
+    private static func fileURL(for account: String) -> URL {
+        let safe = account.replacingOccurrences(
+            of: "[^A-Za-z0-9._-]", with: "_", options: .regularExpression)
+        return directory.appendingPathComponent(safe)
+    }
+
+    static func read(_ account: String) -> String? {
+        let url = fileURL(for: account)
+        guard let data = try? Data(contentsOf: url),
+            let text = String(data: data, encoding: .utf8),
+            !text.isEmpty
+        else { return nil }
+        return text
+    }
+
     @discardableResult static func save(_ value: String, account: String) -> Bool {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service, kSecAttrAccount as String: account,
-        ]
+        let fm = FileManager.default
+        let url = fileURL(for: account)
         if value.isEmpty {
-            let result = SecItemDelete(query as CFDictionary)
-            return result == errSecSuccess || result == errSecItemNotFound
+            try? fm.removeItem(at: url)
+            return true
         }
-        let attributes: [String: Any] = [kSecValueData as String: Data(value.utf8)]
-        let update = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-        if update == errSecSuccess { return true }
-        guard update == errSecItemNotFound else { return false }
-        var add = query
-        add.merge(attributes) { _, new in new }
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+        do {
+            try fm.createDirectory(
+                at: directory, withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700])
+            let data = Data(value.utf8)
+            try data.write(to: url, options: .atomic)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            return true
+        } catch {
+            return false
+        }
     }
 }
 
@@ -51,26 +61,132 @@ struct Channel: Identifiable, Decodable {
     let topic: String?
     let locked: Bool
     let codec: String
+    let iconId: UInt32?
+    let isDefault: Bool?
+
+    init(
+        id: UInt64, parent: UInt64, order: UInt64, name: String, topic: String?, locked: Bool,
+        codec: String, iconId: UInt32? = nil, isDefault: Bool? = nil
+    ) {
+        self.id = id
+        self.parent = parent
+        self.order = order
+        self.name = name
+        self.topic = topic
+        self.locked = locked
+        self.codec = codec
+        self.iconId = iconId
+        self.isDefault = isDefault
+    }
 }
-struct Member: Identifiable, Decodable {
+
+struct Member: Identifiable, Decodable, Equatable {
     let id: UInt16
     let channel: UInt64
     let name: String
     let muted: Bool
     let deafened: Bool
+    let uid: String?
+    let avatarFile: String?
+    let avatarHash: String?
+    let away: Bool?
+    let awayMessage: String?
+    let iconId: UInt32?
+    let serverGroups: [UInt64]?
+
+    init(
+        id: UInt16, channel: UInt64, name: String, muted: Bool, deafened: Bool,
+        uid: String? = nil, avatarFile: String? = nil, avatarHash: String? = nil,
+        away: Bool? = nil, awayMessage: String? = nil, iconId: UInt32? = nil,
+        serverGroups: [UInt64]? = nil
+    ) {
+        self.id = id
+        self.channel = channel
+        self.name = name
+        self.muted = muted
+        self.deafened = deafened
+        self.uid = uid
+        self.avatarFile = avatarFile
+        self.avatarHash = avatarHash
+        self.away = away
+        self.awayMessage = awayMessage
+        self.iconId = iconId
+        self.serverGroups = serverGroups
+    }
 }
+
+enum ChannelTreeItem: Identifiable, Equatable {
+    case channel(Channel, depth: Int)
+    case member(Member, depth: Int)
+
+    var id: String {
+        switch self {
+        case .channel(let ch, _): return "c:\(ch.id)"
+        case .member(let m, _): return "m:\(m.id)"
+        }
+    }
+
+    static func == (lhs: ChannelTreeItem, rhs: ChannelTreeItem) -> Bool {
+        switch (lhs, rhs) {
+        case (.channel(let a, let da), .channel(let b, let db)):
+            return a.id == b.id && a.name == b.name && a.locked == b.locked && da == db
+        case (.member(let a, let da), .member(let b, let db)):
+            return a == b && da == db
+        default:
+            return false
+        }
+    }
+}
+
+struct ServerInfo: Decodable {
+    let name: String
+    let uid: String?
+    let welcome: String?
+    let hostmessage: String?
+    let platform: String?
+    let version: String?
+    let maxClients: UInt16?
+    let hostbannerUrl: String?
+    let hostbannerGfxUrl: String?
+    let hostbannerMode: String?
+    let iconId: UInt32?
+}
+
+private let chatTimeFormatter: DateFormatter = {
+    let f = DateFormatter()
+    f.timeStyle = .short
+    f.dateStyle = .none
+    return f
+}()
+
 struct ChatMessage: Identifiable {
     let id = UUID()
-    let time = Date()
+    let time: Date
+    let timeText: String
     let sender: String
     let text: String
     let channel: UInt64
     let scope: String
     let outgoing: Bool
+
+    init(
+        sender: String, text: String, channel: UInt64, scope: String, outgoing: Bool,
+        time: Date = Date()
+    ) {
+        self.time = time
+        self.timeText = chatTimeFormatter.string(from: time)
+        self.sender = sender
+        self.text = text
+        self.channel = channel
+        self.scope = scope
+        self.outgoing = outgoing
+    }
 }
+
 struct Snapshot: Decodable {
     let server: String
     let welcome: String
+    let serverInfo: ServerInfo?
     let own: UInt16
     let currentChannel: UInt64
     let channels: [Channel]

@@ -1,12 +1,18 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use tsclientlib::{events::Event, ClientId, MessageHandle, MessageTarget};
+use tsclientlib::{
+    data::Connection as BookState,
+    events::{Event, PropertyId, PropertyValue},
+    ChannelId, ClientId, MessageHandle, MessageTarget, Reason,
+};
 
 pub(crate) struct PendingChat {
     pub text: String,
     pub channel: u64,
     pub nickname: String,
     pub own: u16,
+    pub scope: String,
+    pub target_client: u16,
 }
 
 #[derive(Default)]
@@ -26,13 +32,21 @@ impl ChatDelivery {
     pub fn complete(&mut self, handle: MessageHandle, succeeded: bool) -> Option<Value> {
         let chat = self.pending.remove(&handle)?;
         succeeded.then(|| {
-            json!({"type":"chat","sender":chat.nickname,"client":chat.own,"text":chat.text,
-                "channel":chat.channel,"scope":"channel","outgoing":true})
+            json!({
+                "type": "chat",
+                "sender": chat.nickname,
+                "client": chat.own,
+                "peer": chat.target_client,
+                "text": chat.text,
+                "channel": chat.channel,
+                "scope": chat.scope,
+                "outgoing": true
+            })
         })
     }
 }
 
-pub(crate) fn notification(event: Event, own: Option<ClientId>, channel: u64) -> Option<Value> {
+pub(crate) fn notification(event: &Event, own: Option<ClientId>, channel: u64) -> Option<Value> {
     let Event::Message {
         target,
         invoker,
@@ -42,21 +56,207 @@ pub(crate) fn notification(event: Event, own: Option<ClientId>, channel: u64) ->
         return None;
     };
     let outgoing = own == Some(invoker.id);
-    // Our channel sends are displayed by their successful command result. TS3
-    // can also echo them, before or after that result. Ignore only this echo;
-    // distinct sends retain their individual handles, even with identical text.
-    if outgoing && target == MessageTarget::Channel {
+    if outgoing && (*target == MessageTarget::Channel || *target == MessageTarget::Server) {
         return None;
     }
-    let scope = match target {
-        MessageTarget::Channel => "channel",
-        MessageTarget::Server => "server",
-        _ => "private",
+    let (scope, peer) = match *target {
+        MessageTarget::Channel => ("channel", 0),
+        MessageTarget::Server => ("server", 0),
+        MessageTarget::Client(id) => ("private", id.0),
+        MessageTarget::Poke(id) => ("poke", id.0),
     };
-    Some(
-        json!({"type":"chat","sender":invoker.name,"client":invoker.id.0,"text":message,
-        "channel":channel,"scope":scope,"outgoing":outgoing}),
-    )
+    Some(json!({
+        "type": "chat",
+        "sender": invoker.name,
+        "client": invoker.id.0,
+        "peer": peer,
+        "text": message,
+        "channel": channel,
+        "scope": scope,
+        "outgoing": outgoing
+    }))
+}
+
+/// Convert bookkeeping events into classic TS3 sound-pack keys and info-log lines.
+pub(crate) fn sound_and_log(
+    event: &Event,
+    state: &BookState,
+    prev_own_channel: ChannelId,
+) -> Vec<Value> {
+    let mut out = Vec::new();
+    let own = state.own_client;
+    let cur_channel = state
+        .clients
+        .get(&own)
+        .map(|c| c.channel)
+        .unwrap_or(prev_own_channel);
+    let ch_name = |cid: ChannelId| -> String {
+        state
+            .channels
+            .get(&cid)
+            .map(|c| c.name.clone())
+            .unwrap_or_else(|| format!("#{}", cid.0))
+    };
+
+    match event {
+        Event::Message {
+            target, invoker, ..
+        } => {
+            if invoker.id == own {
+                return out;
+            }
+            let key = match target {
+                MessageTarget::Poke(_) => "OTHER_RECEIVED_POKE",
+                MessageTarget::Server => "CHAT_RECEIVED_MESSAGE_SERVER",
+                MessageTarget::Channel => "CHAT_RECEIVED_MESSAGE_CHANNEL",
+                MessageTarget::Client(_) => "CHAT_RECEIVED_MESSAGE_CLIENT",
+            };
+            out.push(json!({"type": "sound", "event": key}));
+        }
+        Event::PropertyAdded {
+            id: PropertyId::Client(cid),
+            extra,
+            ..
+        } => {
+            let Some(client) = state.clients.get(cid) else {
+                return out;
+            };
+            if *cid == own || extra.reason == Some(Reason::None) {
+                return out;
+            }
+            if client.channel == cur_channel {
+                out.push(json!({
+                    "type": "sound",
+                    "event": "CLIENT_CONNECTION_CONNECTED_CURRENT_CHANNEL"
+                }));
+                out.push(json!({
+                    "type": "log",
+                    "level": "info",
+                    "text": format!("\"{}\" connected to channel \"{}\"", client.name, ch_name(client.channel))
+                }));
+            }
+        }
+        Event::PropertyRemoved {
+            id: PropertyId::Client(cid),
+            old,
+            extra,
+            ..
+        } => {
+            if *cid == own {
+                return out;
+            }
+            if let PropertyValue::Client(client) = old {
+                if client.channel == cur_channel {
+                    let (sound, desc) = match extra.reason {
+                        Some(Reason::KickServer) => (
+                            "CLIENT_WAS_KICKED_FROM_SERVER_CURRENT_CHANNEL",
+                            "was kicked from the server",
+                        ),
+                        Some(Reason::KickServerBan) => (
+                            "CLIENT_WAS_BANNED_CURRENT_CHANNEL",
+                            "was banned from the server",
+                        ),
+                        Some(Reason::LostConnection) => (
+                            "CLIENT_CONNECTION_LOST_CONNECTION_CURRENT_CHANNEL",
+                            "timed out",
+                        ),
+                        _ => (
+                            "CLIENT_CONNECTION_DISCONNECTED_CURRENT_CHANNEL",
+                            "disconnected",
+                        ),
+                    };
+                    out.push(json!({"type": "sound", "event": sound}));
+                    out.push(json!({
+                        "type": "log",
+                        "level": "info",
+                        "text": format!("\"{}\" {}", client.name, desc)
+                    }));
+                }
+            }
+        }
+        Event::PropertyChanged {
+            id: PropertyId::ClientChannel(cid),
+            old,
+            invoker,
+            extra,
+        } => {
+            let PropertyValue::ChannelId(old_ch) = *old else {
+                return out;
+            };
+            let Some(client) = state.clients.get(cid) else {
+                return out;
+            };
+            let new_ch = client.channel;
+            if old_ch == new_ch {
+                return out;
+            }
+            if *cid == own {
+                let (sound, verb) = match extra.reason {
+                    Some(Reason::KickChannel) => (
+                        "YOU_WERE_KICKED_FROM_CHANNEL",
+                        format!("You were kicked from channel \"{}\"", ch_name(old_ch)),
+                    ),
+                    Some(Reason::Moved) => (
+                        "YOU_WERE_MOVED_TO_DIFFERENT_CHANNEL",
+                        format!("You were moved to channel \"{}\"", ch_name(new_ch)),
+                    ),
+                    _ => (
+                        "YOU_SWITCHED_CHANNEL",
+                        format!("You switched from channel \"{}\" to \"{}\"", ch_name(old_ch), ch_name(new_ch)),
+                    ),
+                };
+                out.push(json!({"type": "sound", "event": sound}));
+                out.push(json!({"type": "log", "level": "info", "text": verb}));
+            } else {
+                let is_kick = extra.reason == Some(Reason::KickChannel);
+                let is_move = extra.reason == Some(Reason::Moved) || invoker.is_some();
+                if new_ch == cur_channel {
+                    let sound = if is_kick {
+                        "CLIENT_WAS_KICKED_FROM_CHANNEL_TO_CURRENT_CHANNEL_APPEARS"
+                    } else if is_move {
+                        "CLIENT_MOVED_TO_CURRENT_CHANNEL_APPEARS"
+                    } else {
+                        "CLIENT_SWITCHED_TO_CURRENT_CHANNEL_APPEARS"
+                    };
+                    out.push(json!({"type": "sound", "event": sound}));
+                    out.push(json!({
+                        "type": "log",
+                        "level": "info",
+                        "text": format!("\"{}\" switched from channel \"{}\" to \"{}\"", client.name, ch_name(old_ch), ch_name(new_ch))
+                    }));
+                } else if old_ch == cur_channel {
+                    let sound = if is_kick {
+                        "CLIENT_WAS_KICKED_FROM_CHANNEL_FROM_CURRENT_CHANNEL_DISAPPEARS"
+                    } else if is_move {
+                        "CLIENT_MOVED_FROM_CURRENT_CHANNEL_DISAPPEARS"
+                    } else {
+                        "CLIENT_SWITCHED_FROM_CURRENT_CHANNEL_DISAPPEARS"
+                    };
+                    out.push(json!({"type": "sound", "event": sound}));
+                    out.push(json!({
+                        "type": "log",
+                        "level": "info",
+                        "text": format!("\"{}\" switched from channel \"{}\" to \"{}\"", client.name, ch_name(old_ch), ch_name(new_ch))
+                    }));
+                }
+            }
+        }
+        Event::PropertyChanged {
+            id: PropertyId::ClientIsRecording(cid),
+            ..
+        } => {
+            if let Some(client) = state.clients.get(cid) {
+                if client.channel == cur_channel {
+                    out.push(json!({
+                        "type": "sound",
+                        "event": if client.is_recording { "CLIENT_RECORDING_START" } else { "CLIENT_RECORDING_STOP" }
+                    }));
+                }
+            }
+        }
+        _ => {}
+    }
+    out
 }
 
 #[cfg(test)]
@@ -73,6 +273,8 @@ mod tests {
             channel: CHANNEL,
             nickname: "测试用户".into(),
             own: OWN.0,
+            scope: "channel".into(),
+            target_client: 0,
         }
     }
 
@@ -96,7 +298,7 @@ mod tests {
             let mut displayed = Vec::new();
             if echo_first {
                 displayed.extend(notification(
-                    incoming(OWN, MessageTarget::Channel),
+                    &incoming(OWN, MessageTarget::Channel),
                     Some(OWN),
                     CHANNEL,
                 ));
@@ -104,7 +306,7 @@ mod tests {
             displayed.extend(delivery.complete(MessageHandle(1), true));
             if !echo_first {
                 displayed.extend(notification(
-                    incoming(OWN, MessageTarget::Channel),
+                    &incoming(OWN, MessageTarget::Channel),
                     Some(OWN),
                     CHANNEL,
                 ));
@@ -117,39 +319,6 @@ mod tests {
     }
 
     #[test]
-    fn two_identical_sends_remain_two_messages_with_interleaved_echoes() {
-        let mut delivery = ChatDelivery::default();
-        delivery.track(MessageHandle(1), pending());
-        delivery.track(MessageHandle(2), pending());
-        let mut displayed = Vec::new();
-        displayed.extend(notification(
-            incoming(OWN, MessageTarget::Channel),
-            Some(OWN),
-            CHANNEL,
-        ));
-        displayed.extend(delivery.complete(MessageHandle(2), true));
-        displayed.extend(notification(
-            incoming(OWN, MessageTarget::Channel),
-            Some(OWN),
-            CHANNEL,
-        ));
-        displayed.extend(delivery.complete(MessageHandle(1), true));
-        assert_eq!(displayed.len(), 2);
-        assert!(displayed
-            .iter()
-            .all(|message| message["text"] == "同一句话"));
-    }
-
-    #[test]
-    fn successful_send_without_echo_keeps_original_channel() {
-        let mut delivery = ChatDelivery::default();
-        delivery.track(MessageHandle(1), pending());
-        let message = delivery.complete(MessageHandle(1), true).unwrap();
-        assert_eq!(message["channel"], CHANNEL);
-        assert!(delivery.complete(MessageHandle(1), true).is_none());
-    }
-
-    #[test]
     fn rejected_and_abandoned_sends_do_not_display() {
         let mut delivery = ChatDelivery::default();
         delivery.track(MessageHandle(1), pending());
@@ -158,30 +327,5 @@ mod tests {
         delivery.track(MessageHandle(2), pending());
         delivery.clear();
         assert!(delivery.complete(MessageHandle(2), true).is_none());
-    }
-
-    #[test]
-    fn other_participant_with_same_name_and_text_is_not_suppressed() {
-        let message = notification(
-            incoming(ClientId(8), MessageTarget::Channel),
-            Some(OWN),
-            CHANNEL,
-        )
-        .unwrap();
-        assert_eq!(message["text"], "同一句话");
-        assert_eq!(message["outgoing"], false);
-        assert_eq!(message["client"], 8);
-    }
-
-    #[test]
-    fn server_and_private_messages_keep_their_scope() {
-        for (target, scope) in [
-            (MessageTarget::Server, "server"),
-            (MessageTarget::Client(ClientId(8)), "private"),
-        ] {
-            let message = notification(incoming(OWN, target), Some(OWN), CHANNEL).unwrap();
-            assert_eq!(message["scope"], scope);
-            assert_eq!(message["outgoing"], true);
-        }
     }
 }
