@@ -1,86 +1,69 @@
 <div align="center">
 
-<img src="Docs/logo.svg" width="120" height="120" alt="QuietSpeak logo" />
+# TSarm
 
-# QuietSpeak
+**Native macOS Apple Silicon (arm64) · TeamSpeak 3 Client**
 
-**Native macOS · TeamSpeak 3 · Lightweight voice chat**
+> Built with reference to [Green-hats/QuietSpeak](https://github.com/Green-hats/QuietSpeak), refactored and extended for a refined native voice-chat experience.
 
-Connect to your TeamSpeak 3 server, browse channels, talk and send messages.
-
-[![macOS](https://img.shields.io/badge/macOS-14%2B-303030?logo=apple&logoColor=white)](#quick-start) [![SwiftUI](https://img.shields.io/badge/UI-SwiftUI-F05138?logo=swift&logoColor=white)](Native/) [![Rust](https://img.shields.io/badge/Core-Rust-6E4C38?logo=rust&logoColor=white)](Core/) [![MIT](https://img.shields.io/badge/License-MIT-2E745C)](LICENSE) [![Release](https://img.shields.io/badge/Release-0.1.8-2E745C)](https://github.com/Green-hats/QuietSpeak/releases/latest) [![CI](https://github.com/Green-hats/QuietSpeak/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Green-hats/QuietSpeak/actions/workflows/ci.yml)
+[![macOS](https://img.shields.io/badge/macOS-14%2B-303030?logo=apple&logoColor=white)](#quick-start) [![SwiftUI](https://img.shields.io/badge/UI-SwiftUI-007AFF?logo=swift&logoColor=white)](Native/) [![Rust](https://img.shields.io/badge/Core-Rust-6E4C38?logo=rust&logoColor=white)](Core/) [![MIT](https://img.shields.io/badge/License-MIT-1AA84A)](LICENSE)
 
 [简体中文](README.md) · [**English**](README.en.md)
 
-[Quick start](#quick-start) · [Features](#features) · [Architecture](Docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [Issues](https://github.com/Green-hats/QuietSpeak/issues)
+[Features](#features) · [Relation to QuietSpeak](#relation-to-quietspeak) · [Quick Start](#quick-start) · [License](#license)
 
 </div>
 
 ---
 
-## Screenshots
+## Relation to QuietSpeak
 
-![QuietSpeak light appearance](Docs/screenshots/quietspeak-light.jpg)
+**TSarm** references and builds upon [Green-hats/QuietSpeak](https://github.com/Green-hats/QuietSpeak), reusing its Rust / `tsclientlib` TeamSpeak 3 communication stack while refactoring the UI, DSP audio pipeline, media rendering, and macOS integration.
 
-Captured from a native window with fictional servers, members and messages.
+Credit goes to the original QuietSpeak author and the [ReSpeak/tsclientlib](https://github.com/ReSpeak/tsclientlib) community.
 
 ## Features
 
 | Capability | Details |
 | --- | --- |
-| Native interface | SwiftUI / AppKit, collapsible sidebars and dark appearance; Liquid Glass on newer systems, Material on older systems |
-| Servers and channels | TS3 connection, SRV / TSDNS discovery, reconnection, bookmarks, channel tree and protected channels |
-| Voice | Opus, speaker mixing, push-to-talk / continuous mode, microphone mute, deafen and playback volume |
-| Messages | Send and receive channel messages; receive server and private messages |
-| macOS integration | Menu bar controls, speaker test, UserDefaults bookmarks and Keychain identity / remembered passwords |
+| Native UI | Unified SwiftUI + AppKit layout (light / dark / system), floating Liquid Glass voice capsule, flat TSarm icon, fixed-width collapsible sidebar |
+| Responsive UX | Standalone opaque Connection & Settings windows (no macOS `.sheet` stutter), auto-centered over the main window, native `List` channel tree and compact chat/log pane |
+| Voice & DSP | `nnnoiseless` (RNNoise) noise suppression tuned for quiet speech, independent **MacBook trackpad press suppression** toggle, typing attenuation, echo gate, and ducking |
+| Audio Hot-Switch | Automatically reopens input/output streams when headphones are plugged or unplugged without error banners |
+| Sound Packs | Auto-detects TS3 built-in and user sound packs (`settings.ini` / `.wav`), imports `.ts3_soundpack` / `.zip` / folders, per-event preview |
+| Per-User Volume | Adjust master playback volume (`0%–150%`) when selecting yourself, or per-user local volume (`0%–200%`) and local mute persisted by UID |
+| GIF Banners & Avatars | Direct (no-proxy) fetching with TS3 cache reuse and fallback host support; pre-decoded `CALayer` thumbnail playback that pauses when occluded/inactive |
+| Local Credentials | Stores identity keys and optional saved passwords in `0600` files under `~/Library/Application Support/TSarm/secrets/` to avoid repeated Keychain prompts on ad-hoc builds |
 
-Current version: **0.1.8**, with a Simplified Chinese UI. [Release notes and checksums](https://github.com/Green-hats/QuietSpeak/releases/tag/v0.1.8).
+## Quick Start
 
-## Quick start
-
-Download: [Apple Silicon](https://github.com/Green-hats/QuietSpeak/releases/download/v0.1.8/QuietSpeak-0.1.8-macOS-arm64.dmg) · [Intel](https://github.com/Green-hats/QuietSpeak/releases/download/v0.1.8/QuietSpeak-0.1.8-macOS-x86_64.dmg). Open the DMG, drag `QuietSpeak.app` into Applications and open it. Requires macOS 14+.
-
-Building from source also requires Xcode Command Line Tools (including `swift-format`), Rust, CMake and Python 3.9+. Xcode 26+ is recommended for Liquid Glass. Rust 1.95.0 is pinned in `rust-toolchain.toml`.
-
-```bash
-git clone https://github.com/Green-hats/QuietSpeak.git
-cd QuietSpeak
-./build.sh
-open dist/QuietSpeak.app
-```
-
-The first build downloads Rust and Cargo dependencies. Vendored sources are included; no submodules are needed. The script builds for your Mac's architecture and applies ad-hoc signing. Running the App requires no Rust or Homebrew. Developer ID signing and notarization are not yet available.
-
-1. Add a server address, nickname and optional password, then connect and join a channel.
-2. Enable the microphone, which starts disabled, and grant macOS microphone permission.
-3. Hold the bottom button or `⌥ Option` to talk. Keyboard push-to-talk works only while the App is foreground; continuous mode is also available.
-
-The system sidebar button toggles servers; `⌘⇧2` toggles channels. Drag the dividers to resize panes. Changing channels disables the microphone; deafen stops voice transmission. Closing the window keeps menu bar controls available.
-
-## Development
+Requires macOS 14+ (Apple Silicon `arm64`), Xcode, Rust (`stable`), CMake, and Python 3.9+ to build from source.
 
 ```bash
-./check.sh
-./test.sh
-./build.sh
+git clone https://github.com/Urutoramarin2000/TSarm.git
+cd TSarm
+export PROJECT_ROOT="$(pwd)"
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+export RUSTUP_TOOLCHAIN=stable
+source Scripts/environment.sh
+
+cargo build --manifest-path Core/Cargo.toml --release --locked
+xcrun swiftc -parse-as-library -swift-version 5 -O -module-cache-path "$BUILD_ROOT/swift-cache" \
+  -target "$MAC_ARCH-apple-macosx14.0" Native/*.swift \
+  "$CARGO_TARGET_DIR/release/libquietspeak_core.a" \
+  -framework SwiftUI -framework AppKit -framework AVFoundation -framework Security \
+  -framework CoreAudio -framework AudioToolbox -framework CoreFoundation -framework SystemConfiguration \
+  -framework CryptoKit -framework ImageIO -framework QuartzCore \
+  -lresolv -o dist/TSarm.app/Contents/MacOS/TSarm
 ```
 
-Caches default to `work/build/` and the App to `dist/QuietSpeak.app`. See [Contributing](CONTRIBUTING.md) for development, validation and packaging, and [Changelog](CHANGELOG.md) for version history.
+> Note: TeamSpeak 3 servers require nicknames to be **3–30 characters** long (otherwise the server rejects with `ParameterInvalidSize`).
 
-Swift manages the native UI; Rust / Tokio handles the protocol and audio. C ABI commands and events connect them, with Opus statically linked. See [Architecture](Docs/ARCHITECTURE.md) for the complete system and audio flow (Chinese).
+## License
 
-## Limitations and troubleshooting
+MIT licensed ([LICENSE](LICENSE)), inheriting and crediting:
+- [Green-hats/QuietSpeak](https://github.com/Green-hats/QuietSpeak)
+- [ReSpeak/tsclientlib](https://github.com/ReSpeak/tsclientlib)
+- [nnnoiseless](https://github.com/jneem/nnnoiseless), CPAL, and Opus / audiopus
 
-- Voice supports OpusVoice / OpusMusic only. Global push-to-talk, voice activation, echo cancellation, private-message sending, file transfer, permission management and identity import are not implemented.
-- Audio uses the system default devices. Reconnect if audio stops after changing devices.
-- Apple Silicon has been validated locally; Intel hardware, additional macOS versions and two-endpoint voice calls need further validation.
-
-For no sound, check deafen and volume, run the speaker test in audio settings and check the system output device. For `No route to host`, check your network and proxy. Do not append the default port to an SRV hostname.
-
-## Contributing and license
-
-Report [issues](https://github.com/Green-hats/QuietSpeak/issues) or submit PRs. Report security vulnerabilities privately according to the [security policy](SECURITY.md).
-
-Project code is [MIT licensed](LICENSE). The TS3 protocol uses [ReSpeak/tsclientlib](https://github.com/ReSpeak/tsclientlib), with CPAL and Opus / audiopus for audio. QuietSpeak implements the native UI, application behavior, bridge and device audio pipeline.
-
-See [Vendor documentation](Vendor/README.md) for upstream sources and patches, and [Third-party notices](THIRD_PARTY_NOTICES.txt) for licenses. QuietSpeak is not an official TeamSpeak product.
+See [Vendor](Vendor/README.md) and [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt). TSarm is not affiliated with TeamSpeak Systems GmbH.

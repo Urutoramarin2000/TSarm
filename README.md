@@ -1,86 +1,87 @@
 <div align="center">
 
-<img src="Docs/logo.svg" width="120" height="120" alt="QuietSpeak 轻语 Logo" />
+# TSarm
 
-# 轻语 QuietSpeak
+**原生 macOS Apple Silicon (arm64) · TeamSpeak 3 客户端**
 
-**原生 macOS · TeamSpeak 3 · 轻量语音聊天**
+> 本项目参考并基于 [Green-hats/QuietSpeak](https://github.com/Green-hats/QuietSpeak) 的 TS3 通信与底层架构进行重构与功能扩展。
 
-连接你的 TeamSpeak 3 服务器，浏览频道、语音交流和发送消息。
-
-[![macOS](https://img.shields.io/badge/macOS-14%2B-303030?logo=apple&logoColor=white)](#快速开始) [![SwiftUI](https://img.shields.io/badge/UI-SwiftUI-F05138?logo=swift&logoColor=white)](Native/) [![Rust](https://img.shields.io/badge/Core-Rust-6E4C38?logo=rust&logoColor=white)](Core/) [![MIT](https://img.shields.io/badge/License-MIT-2E745C)](LICENSE) [![Release](https://img.shields.io/badge/Release-0.1.8-2E745C)](https://github.com/Green-hats/QuietSpeak/releases/latest) [![CI](https://github.com/Green-hats/QuietSpeak/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Green-hats/QuietSpeak/actions/workflows/ci.yml)
+[![macOS](https://img.shields.io/badge/macOS-14%2B-303030?logo=apple&logoColor=white)](#快速开始) [![SwiftUI](https://img.shields.io/badge/UI-SwiftUI-007AFF?logo=swift&logoColor=white)](Native/) [![Rust](https://img.shields.io/badge/Core-Rust-6E4C38?logo=rust&logoColor=white)](Core/) [![MIT](https://img.shields.io/badge/License-MIT-1AA84A)](LICENSE)
 
 [**简体中文**](README.md) · [English](README.en.md)
 
-[快速开始](#快速开始) · [核心特性](#核心特性) · [架构设计](Docs/ARCHITECTURE.md) · [开发与贡献](CONTRIBUTING.md) · [问题反馈](https://github.com/Green-hats/QuietSpeak/issues)
+[核心特性](#核心特性) · [与 QuietSpeak 的关系](#与-quietspeak-的关系) · [快速开始](#快速开始) · [开发与构建](#开发与构建) · [许可声明](#许可声明)
 
 </div>
 
 ---
 
-## 界面预览
+## 与 QuietSpeak 的关系
 
-![QuietSpeak 浅色外观](Docs/screenshots/quietspeak-light.jpg)
+**TSarm** 参考了开源项目 [Green-hats/QuietSpeak（轻语）](https://github.com/Green-hats/QuietSpeak)，复用并改造了其基于 Rust / `tsclientlib` 的 TeamSpeak 3 通信核心，在此基础上对**界面交互、音频处理链路、媒体渲染和 macOS 原生体验**进行了重构，打造更贴合日常开黑需求的 Apple Silicon 原生 TS3 客户端。
 
-实际原生窗口，使用虚构的服务器、成员和聊天数据。
+感谢 QuietSpeak 原作者及 [ReSpeak/tsclientlib](https://github.com/ReSpeak/tsclientlib) 社区的工作。
 
 ## 核心特性
 
 | 能力 | 说明 |
 | --- | --- |
-| 原生界面 | SwiftUI / AppKit 三栏、可折叠侧栏、深色外观；新系统使用 Liquid Glass，旧系统使用 Material |
-| 服务器与频道 | TS3 连接、SRV / TSDNS 发现、自动重连、收藏、频道树与密码频道 |
-| 语音交流 | Opus 语音收发、多人混音、按键 / 持续说话、麦克风关闭、耳机静音与播放音量 |
-| 文字消息 | 频道消息收发，接收服务器消息及私信 |
-| macOS 集成 | 菜单栏控制、扬声器测试；收藏存入 UserDefaults，身份和记住的密码存入钥匙串 |
-
-当前版本 **0.1.8**，界面为简体中文。[发行说明与校验文件](https://github.com/Green-hats/QuietSpeak/releases/tag/v0.1.8)。
+| 原生界面与视觉 | SwiftUI + AppKit 三栏一体化布局（浅色 / 深色 / 跟随系统）、悬浮 Liquid Glass 语音胶囊、自定义扁平 TSarm 图标、固定窗口尺寸侧栏切换 |
+| 流畅交互 | 独立非透明连接与设置窗口（无 macOS `.sheet` 卡顿）、弹窗自动居中主窗口、原生 `List` 频道树与消息/日志面板 |
+| 语音与降噪 | `nnnoiseless`（RNNoise 神经网络降噪，适配夜间轻声说话）、可独立开关的 **MacBook 触控板按压抑制**、打字抑制、回声门控与自动压低播放音量（Ducking） |
+| 设备热切换 | 插拔耳机或切换默认输入/输出设备时自动重开音频流，不再弹出 `default output device changed` 报错 |
+| 语音包 | 自动扫描 TS3 内置及用户语音包，兼容 `settings.ini` / `.wav`，支持导入 `.ts3_soundpack` / `.zip` / 文件夹与逐项试听 |
+| 音量与成员 | 选中自己调节总播放音量（`0%–150%`），选中别人调节对方独立本地音量（`0%–200%`）与本地静音，按 UID 持久化 |
+| GIF 横幅与头像 | 直连（不走系统代理）拉取服务器横幅与头像，复用 TS3 缓存并支持域名回退；后台一次性预解码成缩略 `CGImage` 由 `CALayer` 播放，失焦/遮挡自动暂停 |
+| 本地凭据 | 身份密钥与可选服务器密码以 `0600` 权限保存在 `~/Library/Application Support/TSarm/secrets/`，避免本地自签重编反复触发钥匙串密码弹窗 |
 
 ## 快速开始
 
-下载安装包：[Apple Silicon](https://github.com/Green-hats/QuietSpeak/releases/download/v0.1.8/QuietSpeak-0.1.8-macOS-arm64.dmg) · [Intel](https://github.com/Green-hats/QuietSpeak/releases/download/v0.1.8/QuietSpeak-0.1.8-macOS-x86_64.dmg)。打开 DMG，将 `QuietSpeak.app` 拖入“应用程序”并打开；运行需要 macOS 14+。
+### 环境要求
+- macOS 14+（主要面向 Apple Silicon `arm64`）
+- 自行构建需要：Xcode（含 SwiftUIMacros）、Rust（`stable`）、CMake、Python 3.9+
 
-自行构建还需 Xcode Command Line Tools（包含 `swift-format`）、Rust、CMake 和 Python 3.9+。推荐 Xcode 26+ 以包含 Liquid Glass；Rust 1.95.0 由 `rust-toolchain.toml` 固定。
-
-```bash
-git clone https://github.com/Green-hats/QuietSpeak.git
-cd QuietSpeak
-./build.sh
-open dist/QuietSpeak.app
-```
-
-首次构建会下载 Rust 工具链和 Cargo 依赖；第三方源码已附带，无需子模块。脚本按当前 Mac 架构构建并进行 ad-hoc 签名，运行 App 无需 Rust 或 Homebrew。目前尚未进行 Developer ID 签名和公证。
-
-1. 添加服务器地址、昵称和可选密码，连接后加入频道。
-2. 麦克风默认关闭，点击开启并授予 macOS 麦克风权限。
-3. 按住底部按钮或 `⌥ Option` 说话；键盘按键仅在 App 位于前台时生效，也可切换为持续说话。
-
-系统侧栏按钮控制服务器栏，`⌘⇧2` 控制频道列表；分隔线可调整宽度。切换频道会关闭麦克风，耳机静音会停止发送语音。关闭窗口后仍保留菜单栏控制。
-
-## 开发
+### 本地构建
 
 ```bash
-./check.sh
-./test.sh
-./build.sh
+git clone https://github.com/Urutoramarin2000/TSarm.git
+cd TSarm
+export PROJECT_ROOT="$(pwd)"
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+export RUSTUP_TOOLCHAIN=stable
+source Scripts/environment.sh
+
+cargo build --manifest-path Core/Cargo.toml --release --locked
+xcrun swiftc -parse-as-library -swift-version 5 -O -module-cache-path "$BUILD_ROOT/swift-cache" \
+  -target "$MAC_ARCH-apple-macosx14.0" Native/*.swift \
+  "$CARGO_TARGET_DIR/release/libquietspeak_core.a" \
+  -framework SwiftUI -framework AppKit -framework AVFoundation -framework Security \
+  -framework CoreAudio -framework AudioToolbox -framework CoreFoundation -framework SystemConfiguration \
+  -framework CryptoKit -framework ImageIO -framework QuartzCore \
+  -lresolv -o dist/TSarm.app/Contents/MacOS/TSarm
 ```
 
-构建缓存位于 `work/build/`，App 位于 `dist/QuietSpeak.app`。开发、验证和打包流程见 [贡献指南](CONTRIBUTING.md)，版本变化见 [CHANGELOG](CHANGELOG.md)。
+> 首次使用注意：TeamSpeak 3 服务器要求昵称长度为 **3–30 个字符**（否则会返回 `ParameterInvalidSize`）。
 
-Swift 管理原生界面，Rust / Tokio 处理协议与音频，通过 C ABI 交换命令和事件；Opus 静态链接到 App。完整架构和音频链路见 [架构文档](Docs/ARCHITECTURE.md)。
+### 使用小贴士
+- **触发方式**：支持按键说话（`⌥ Option` 或底部按住按钮）、持续说话、语音激活（自动检测人声 / 手动分贝阈值）。
+- **语音包**：打开「设置 → 语音包」即可切换或导入 `.ts3_soundpack`。
+- **快捷键**：`⌘K` 连接服务器 · `⌘,` 打开设置 · `⌘⇧2` 切换频道列表 · `⌘⇧M` 麦克风 · `⌘⇧D` 耳机静音。
 
-## 限制与排查
+## 开发与构建
 
-- 语音仅支持 OpusVoice / OpusMusic；暂无全局按键说话、语音激活、回声消除、私信发送、文件传输、权限管理和身份导入。
-- 使用系统默认音频设备；切换设备后如无声音，请重新连接。
-- Apple Silicon 已通过本机验证，Intel、更多 macOS 版本和双端语音仍需进一步验收。
+```bash
+cargo test --manifest-path Core/Cargo.toml --release
+python3 Scripts/verify-app.py dist/TSarm.app --arch arm64
+```
 
-听不到声音时，检查耳机静音与播放音量，使用语音设置中的“测试扬声器”，再检查系统输出设备。`No route to host` 通常需检查网络和代理；SRV 域名不应手动追加默认端口。
+架构说明：Swift 负责原生界面、窗口管理、语音包播放与 `CALayer` GIF 渲染；Rust / Tokio 负责 TS3 协议、Opus 编解码、CPAL 音频与 RNNoise DSP 处理，通过 C ABI 与 Swift 通信。
 
-## 贡献与许可
+## 许可声明
 
-欢迎提交 [Issue](https://github.com/Green-hats/QuietSpeak/issues) 或 PR；安全问题请按 [安全政策](SECURITY.md) 私下报告。
+自有及重构代码延续 [MIT 许可证](LICENSE)。
+- 参考项目：[Green-hats/QuietSpeak](https://github.com/Green-hats/QuietSpeak)
+- TS3 协议库：[ReSpeak/tsclientlib](https://github.com/ReSpeak/tsclientlib)
+- 音频与降噪：CPAL、Opus / audiopus、[nnnoiseless](https://github.com/jneem/nnnoiseless)
 
-自有代码采用 [MIT 许可证](LICENSE)。TS3 协议基于 [ReSpeak/tsclientlib](https://github.com/ReSpeak/tsclientlib)，音频使用 CPAL、Opus / audiopus；原生界面、业务逻辑、桥接和设备音频链路由 QuietSpeak 实现。
-
-第三方来源及补丁见 [Vendor](Vendor/README.md)，完整许可见 [第三方声明](THIRD_PARTY_NOTICES.txt)。QuietSpeak 与 TeamSpeak 官方产品无隶属关系。
+第三方来源及补丁见 [Vendor](Vendor/README.md)，完整许可见 [第三方声明](THIRD_PARTY_NOTICES.txt)。TSarm 与 TeamSpeak 官方产品无隶属关系。
